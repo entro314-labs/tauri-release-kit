@@ -1,0 +1,49 @@
+# Source mode, private side: on a version tag, run this repo's tests (free on self-hosted
+# runners) and hand the build to the public releases repo (templates/release-source-mode.yml).
+# Only the dispatch call is billed here, a few seconds on ubuntu-latest.
+#
+# RELEASES_TOKEN is the fine-grained PAT the kit already uses for releases_repo
+# (Contents: read and write on the releases repo); a repository_dispatch needs nothing more.
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to release (e.g. v1.0.0)'
+        required: true
+        type: string
+      build_targets:
+        description: 'Only build these legs (comma-separated updater keys). Empty = all.'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  # Replace with your own test gate (e.g. `uses: ./.github/workflows/test.yml` with the tag).
+  tests:
+    uses: ./.github/workflows/test.yml
+    with:
+      ref: ${{ inputs.tag || github.ref }}
+
+  dispatch:
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Hand the tag to the public releases repo
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          RELEASES_REPO: entro314-labs/myapp-releases   # ← the PUBLIC releases repo
+          TAG: ${{ inputs.tag || github.ref_name }}
+          BUILD_TARGETS: ${{ inputs.build_targets || '' }}
+        run: |
+          gh api "repos/${RELEASES_REPO}/dispatches" -f event_type=release \
+            -f "client_payload[tag]=${TAG}" -f "client_payload[build_targets]=${BUILD_TARGETS}"
+          echo "::notice::Release ${TAG} dispatched to https://github.com/${RELEASES_REPO}/actions"

@@ -1,0 +1,66 @@
+# Source mode: build a PRIVATE app in its PUBLIC releases repo, where GitHub-hosted runners
+# (Linux, Windows and macOS) cost nothing. Copy to .github/workflows/release.yml in the public
+# releases repo (e.g. myapp-releases). The private app repo keeps its tests and only sends a
+# repository_dispatch (templates/dispatch-release.yml). Kit README: "Source mode".
+#
+# Before the first run, in THIS public repo:
+#   - SOURCE_DEPLOY_KEY: private half of a read-only deploy key on the private source repo
+#     (repository-level secret; `gh repo deploy-key add` on the source, `gh secret set` here).
+#   - The signing and publishing secrets the private repo's release used (TAURI_SIGNING_*,
+#     APPLE_*, LINUX_GPG_*, HOMEBREW_TAP_TOKEN, ...). RELEASES_TOKEN is not needed: releases
+#     land on this repo with its own GITHUB_TOKEN.
+#   - Settings > Actions > General: "Require approval for all outside collaborators" for fork
+#     pull requests. This workflow has no pull_request trigger; keep it that way.
+#
+# Never pass self-hosted runner labels here: a public repo must not reach your own machines
+# (the org's default runner group refuses public repos anyway). Build logs are public: compiler
+# errors print lines of the private source.
+name: Release
+
+on:
+  # Sent by the private repo's release workflow once its tests pass.
+  repository_dispatch:
+    types: [release]
+  # Manual run or retry of failed legs.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag of the private source repo to build (e.g. v1.0.0)'
+        required: true
+        type: string
+      build_targets:
+        description: 'Only build these legs (comma-separated updater keys). Empty = all.'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.event.client_payload.tag }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    uses: entro314-labs/tauri-release-kit/.github/workflows/release.yml@main
+    permissions:
+      contents: write
+      pull-requests: write
+      id-token: write          # build-provenance attestation (free on public repos)
+      attestations: write
+    with:
+      source_repo: 'entro314-labs/myapp'   # ← the PRIVATE app repo
+      tag: ${{ inputs.tag || github.event.client_payload.tag }}
+      build_targets: ${{ inputs.build_targets || github.event.client_payload.build_targets || '' }}
+      app_display_name: 'MyApp'
+      project_path: 'apps/desktop'
+      cargo_package: 'myapp'
+      post_release_bump: false
+      # releases_repo stays empty: the releases ARE this repo.
+      # Runner inputs: leave the GitHub-hosted defaults.
+    secrets:
+      SOURCE_DEPLOY_KEY: ${{ secrets.SOURCE_DEPLOY_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      # ...every other signing/publishing secret the app's release passes (see templates/release.yml)

@@ -634,6 +634,35 @@ Those layers make failures cheap; when the *successful* runs still cost too
 much, the macOS legs — the whole 10× multiplier — can move to your own
 hardware. See "Self-hosted macOS legs" below.
 
+### Source mode: free builds for private apps
+
+GitHub bills Actions minutes to the repository a workflow **runs in**, and standard
+GitHub-hosted runners (Linux, Windows and macOS) are free in public repositories. A private
+app that already publishes to a public releases repo can therefore run its whole release
+there for nothing:
+
+- The public releases repo runs the kit with `source_repo: 'owner/private-app'` and a
+  `tag` ([`templates/release-source-mode.yml`](templates/release-source-mode.yml)). Every job
+  checks the private source out with `SOURCE_DEPLOY_KEY`, a read-only deploy key on that one
+  repo, and publishes to the repo it runs in. `releases_repo` and `RELEASES_TOKEN` are not
+  needed there, and `post_release_bump` never runs.
+- The private app repo keeps its tests (on self-hosted runners, free) and only sends a
+  `repository_dispatch` with the tag ([`templates/dispatch-release.yml`](templates/dispatch-release.yml)),
+  using the `RELEASES_TOKEN` it already has.
+
+Trade-offs, all deliberate:
+
+- **Logs are public.** A compile error prints lines of the private source. The shipped
+  frontend is inside the binary anyway; the Rust source and history are what stays private.
+- **No self-hosted runners.** A public repo must never reach your own machines; the org's
+  default runner group refuses public repos. Leave the runner inputs at their hosted defaults.
+- **Secrets live in the public repo.** Fork pull requests never receive them, and the caller
+  has no `pull_request` trigger. Shared credentials (Apple, GPG, Windows signing) fit an
+  organization secret granted to the releases repos.
+- **Terms.** GitHub's Actions terms allow use for "the production, testing, deployment, or
+  publication of the software project associated with the repository"; a releases repo
+  publishing that app's builds is that, but the source living elsewhere is your call.
+
 ### Self-hosted macOS legs
 
 Since the macOS legs are the entire 10× multiplier, every workflow with a

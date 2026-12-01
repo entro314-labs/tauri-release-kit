@@ -39,6 +39,11 @@ on:
         required: false
         type: string
         default: ''
+      source_repo:
+        description: "'owner/name' of the PRIVATE repo holding the app's source (source mode, see release.yml). Empty = this repo."
+        required: false
+        type: string
+        default: ''
       app_id:
         description: >-
           Flatpak application ID — must equal tauri.conf.json > identifier and
@@ -115,6 +120,9 @@ on:
         type: string
         default: ''
     secrets:
+      SOURCE_DEPLOY_KEY:
+        description: 'Private half of a read-only deploy key on source_repo (source mode). Repository-level secret.'
+        required: false
       RELEASES_TOKEN:
         description: 'Fine-grained PAT with Contents:RW on releases_repo. Required when releases_repo is set.'
         required: false
@@ -160,6 +168,10 @@ jobs:
         if: steps.select.outputs.selected == 'true'
         with:
           persist-credentials: false
+          # The app's source: this repo, or `source_repo` at the released tag (source mode).
+          repository: ${{ inputs.source_repo || github.repository }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          ref: ${{ inputs.source_repo != '' && inputs.tag || '' }}
 
       - name: Resolve release
         id: rel

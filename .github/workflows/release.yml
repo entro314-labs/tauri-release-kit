@@ -164,6 +164,16 @@ on:
         required: false
         type: string
         default: ''
+      source_repo:
+        description: >-
+          'owner/name' of a PRIVATE repo holding the app's source, for source mode: the caller
+          runs in a PUBLIC releases repo (where GitHub-hosted runners are free), checks the
+          source out with the SOURCE_DEPLOY_KEY secret (a read-only deploy key on that repo),
+          and publishes to the repo it runs in. Requires `tag`, and no self-hosted runner
+          labels: a public repo must never reach your own machines. Empty = build this repo.
+        required: false
+        type: string
+        default: ''
       product_name:
         description: >-
           tauri.conf.json productName — the filename stem of bundled assets
@@ -487,6 +497,11 @@ on:
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD:
         description: 'Password for the updater key; omit for passwordless keys'
         required: false
+      SOURCE_DEPLOY_KEY:
+        description: >-
+          Private half of a READ-ONLY deploy key on source_repo (source mode). Store it as a
+          repository-level secret: jobs outside `environment` (rust-fmt) check the source out too.
+        required: false
       RELEASES_TOKEN:
         description: >-
           Fine-grained PAT with Contents:RW on releases_repo. Required when
@@ -608,13 +623,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The app's source: this repo, or `source_repo` read with SOURCE_DEPLOY_KEY (source mode).
+          repository: ${{ inputs.source_repo || github.repository }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
           # A dispatch retry names the tag; without this it would build whatever the
           # default branch is at retry time and attach that beside the tag's assets.
           ref: ${{ inputs.tag || github.ref }}
 
       - name: Resolve version
         id: resolved
+        env:
+          SOURCE_REPO: ${{ inputs.source_repo }}
         run: |
+          if [ -n "$SOURCE_REPO" ] && [ -z "$INPUT_TAG" ]; then
+            echo "::error::source_repo is set, so the tag to build must be passed as the tag input (the releases repo has no tag of its own)"
+            exit 1
+          fi
           if [ -n "$INPUT_TAG" ]; then
             VERSION="$INPUT_TAG"
           else
@@ -735,6 +759,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The app's source: this repo, or `source_repo` read with SOURCE_DEPLOY_KEY (source mode).
+          repository: ${{ inputs.source_repo || github.repository }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
           # A dispatch retry names the tag; without this it would build whatever the
           # default branch is at retry time and attach that beside the tag's assets.
           ref: ${{ inputs.tag || github.ref }}
@@ -929,6 +956,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The app's source: this repo, or `source_repo` read with SOURCE_DEPLOY_KEY (source mode).
+          repository: ${{ inputs.source_repo || github.repository }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
           # The tag's commit as check-changelog resolved it (a dispatch retry names the tag;
           # without a ref it would build whatever the default branch is at retry time).
           ref: ${{ needs.check-changelog.outputs.sha }}
@@ -1089,6 +1119,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The app's source: this repo, or `source_repo` read with SOURCE_DEPLOY_KEY (source mode).
+          repository: ${{ inputs.source_repo || github.repository }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
           # The tag's commit as check-changelog resolved it (a dispatch retry names the tag;
           # without a ref it would build whatever the default branch is at retry time).
           ref: ${{ needs.check-changelog.outputs.sha }}
@@ -2294,6 +2327,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The app's source: this repo, or `source_repo` read with SOURCE_DEPLOY_KEY (source mode).
+          repository: ${{ inputs.source_repo || github.repository }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
           ref: ${{ needs.check-changelog.outputs.sha }}
           path: app
 
@@ -2397,6 +2433,7 @@ jobs:
           COMMIT: ${{ needs.check-changelog.outputs.sha }}
           KIT: ${{ job.workflow_repository }}
           KIT_SHA: ${{ job.workflow_sha }}
+          SOURCE_REPO: ${{ inputs.source_repo }}
         run: |
           set -euo pipefail
           # GitHub's asset API fails transiently now and then; retry a call before failing the job.
@@ -2418,7 +2455,7 @@ jobs:
           # provenance.json: where the release was built from and the SHA-256 of every asset, as
           # one machine-readable file (listed in SHA256SUMS, so its signature covers it too).
           sha256sum -- "$@" | jq -R 'capture("^(?<sha256>[a-f0-9]{64}) [ *](?<name>.+)$")' | jq -s \
-            --arg repository "$GITHUB_REPOSITORY" --arg commit "$COMMIT" --arg tag "$TAG" \
+            --arg repository "${SOURCE_REPO:-$GITHUB_REPOSITORY}" --arg commit "$COMMIT" --arg tag "$TAG" \
             --arg run "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}" \
             --arg kit "${KIT}@${KIT_SHA}" \
             '{schema: "tauri-release-kit/provenance@1", repository: $repository, commit: $commit,
@@ -2620,6 +2657,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The app's source: this repo, or `source_repo` read with SOURCE_DEPLOY_KEY (source mode).
+          repository: ${{ inputs.source_repo || github.repository }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
           ref: ${{ needs.check-changelog.outputs.sha }}
           path: app
 
@@ -3365,7 +3405,8 @@ jobs:
     needs: [create-release, build-and-release, publish-release]
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    if: needs.publish-release.result == 'success' && needs.create-release.outputs.channel == 'stable' && inputs.post_release_bump
+    # Never in source mode: it would push the bump to the releases repo, not the app's source.
+    if: needs.publish-release.result == 'success' && needs.create-release.outputs.channel == 'stable' && inputs.post_release_bump && inputs.source_repo == ''
     permissions:
       contents: write
       pull-requests: write
