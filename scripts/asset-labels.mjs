@@ -33,7 +33,6 @@ export function assetLabel(name) {
   if (name === 'SHA256SUMS.asc') return 'Checksums (SHA-256) · GPG signature'
   if (name.endsWith('.asc')) return 'GPG public key'
   if (name.endsWith('.spdx.json')) return 'Software bill of materials (SPDX)'
-  if (name.endsWith('.cdx.json')) return 'Software bill of materials (CycloneDX)'
   if (name === 'provenance.json') return 'Build provenance'
   if (/^latest(-[a-z]+)?\.json$/.test(name)) return 'Update manifest'
   const kinds = [

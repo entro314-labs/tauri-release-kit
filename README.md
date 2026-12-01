@@ -539,8 +539,8 @@ downloads every asset on the draft and publishes, alongside them:
   archives, `.sig` files, the update manifest, the SBOMs);
 - `SHA256SUMS.asc` and `<KEY_ID>.asc` (the public key) — only when
   `LINUX_GPG_PRIVATE_KEY` is set, signed with that same key;
-- `<productName>_<version>.spdx.json` and `.cdx.json` — a Syft SBOM of the
-  tagged source (every lockfile Syft recognises);
+- `<productName>_<version>.spdx.json` — a Syft SBOM (SPDX) of the tagged source
+  (every lockfile Syft recognises);
 - `provenance.json` — the repository, the exact commit every leg built, the
   tag, the workflow run and the kit commit, with the SHA-256 of every asset,
   as one machine-readable file (itself listed in `SHA256SUMS`).

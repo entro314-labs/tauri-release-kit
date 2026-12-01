@@ -429,7 +429,7 @@ export function checkManifest({ manifest, version, targets, downloadBase, naming
  * @param {{ product: string, version: string, signed?: boolean, present?: string[], cosign?: boolean }} input
  */
 export function checksumAssets({ product, version, signed = false, present = [], cosign = false }) {
-  const names = ['SHA256SUMS', 'provenance.json', `${product}_${version}.spdx.json`, `${product}_${version}.cdx.json`]
+  const names = ['SHA256SUMS', 'provenance.json', `${product}_${version}.spdx.json`]
   if (cosign) names.push('SHA256SUMS.sigstore.json')
   if (signed) {
     const keys = present.filter((n) => n.endsWith('.asc') && n !== 'SHA256SUMS.asc')

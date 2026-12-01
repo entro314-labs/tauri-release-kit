@@ -2379,8 +2379,7 @@ jobs:
           SBOM="${RUNNER_TEMP}/sbom"
           mkdir -p "$SBOM"
           "$SYFT" scan dir:app --source-name "$PRODUCT" --source-version "$BARE" \
-            -o "spdx-json=${SBOM}/${PRODUCT}_${BARE}.spdx.json" \
-            -o "cyclonedx-json=${SBOM}/${PRODUCT}_${BARE}.cdx.json"
+            -o "spdx-json=${SBOM}/${PRODUCT}_${BARE}.spdx.json"
           ls -l "$SBOM"
 
       # The same key the Linux legs sign the AppImage and RPM with. Unset is a
@@ -2456,7 +2455,7 @@ jobs:
           gh api --paginate "repos/${REPO}/releases/${RELEASE_ID}/assets?per_page=100" \
             --jq '.[] | [.id, .name] | @tsv' > "${RUNNER_TEMP}/assets.tsv"
           while IFS=$'\t' read -r id name; do
-            case "$name" in SHA256SUMS|*.asc|*.spdx.json|*.cdx.json|*.sigstore.json|provenance.json) continue ;; esac
+            case "$name" in SHA256SUMS|*.asc|*.spdx.json|*.sigstore.json|provenance.json) continue ;; esac
             retry gh api -H 'Accept: application/octet-stream' "repos/${REPO}/releases/assets/${id}" > "$name"
           done < "${RUNNER_TEMP}/assets.tsv"
           cp "${RUNNER_TEMP}"/sbom/* .

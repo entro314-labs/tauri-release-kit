@@ -483,8 +483,8 @@ gpg --verify SHA256SUMS.asc SHA256SUMS
 sha256sum --ignore-missing -c SHA256SUMS   # macOS: shasum -a 256 --ignore-missing -c SHA256SUMS
 ```
 
-`<productName>_<version>.spdx.json` and `.cdx.json` are Syft SBOMs of the
-tagged source, listed in (and so signed through) `SHA256SUMS`.
+`<productName>_<version>.spdx.json` is a Syft SBOM (SPDX) of the tagged source,
+listed in (and so signed through) `SHA256SUMS`.
 
 **Build provenance.** The `attest` job runs `actions/attest`
 over every file in `SHA256SUMS`. The attestation is stored on the repository
