@@ -7,28 +7,30 @@ the procedure.
 ## The shape
 
 ```
-private app repo                          public <app>-releases repo
-────────────────                          ──────────────────────────
-tag vX.Y.Z  ─► release.yml                release.yml (source mode)
-               ├─ checks (workflow_call)   ├─ check out the private source (read-only)
-               └─ repository_dispatch ───► ├─ build + sign 6 legs on GitHub-hosted runners
-                                           ├─ notarize, attest, SHA256SUMS, verify
-                                           ├─ publish the release + latest[-<channel>].json
-                                           └─ Homebrew cask, Flatpak, AUR, pacman repo, …
+your machine          private app repo          public <app>-releases repo
+────────────          ────────────────          ──────────────────────────
+git push vX.Y.Z
+ └─ pre-push hook:    release.yml               release.yml (source mode)
+    full checks  ───► └─ repository_dispatch ─► ├─ check out the private source (read-only)
+                                                ├─ build + sign 6 legs on GitHub-hosted runners
+                                                ├─ notarize, attest, SHA256SUMS, verify
+                                                ├─ publish the release + latest[-<channel>].json
+                                                └─ Homebrew cask, Flatpak, AUR, pacman repo, …
 ```
 
 - **Public app**: one repo does both halves. Its `release.yml` runs its checks and calls the kit
   directly (no dispatch, no source mode); `releases_repo` is optional.
-- **Private app**: the checks stay private; everything that builds or publishes runs in the public
-  releases repo, because standard GitHub-hosted runners (Linux, Windows, macOS) are free there and
-  billed in the private one.
+- **Private app**: the checks run on your machine (a pre-push hook gates the tag push); the
+  private repo's `release.yml` only dispatches the tag, and everything that builds or publishes
+  runs in the public releases repo, because standard GitHub-hosted runners (Linux, Windows, macOS)
+  are free there and billed in the private one.
 
 ## Cost rules
 
-1. **No workflow runs on push or pull request.** Checks are `workflow_call` + `workflow_dispatch`
-   only, and `release.yml` calls them on a version tag. Run them by hand from the Actions tab when
-   you want them earlier, and run them locally before every push (git hooks, `pnpm ci:local` or the
-   app's equivalent).
+1. **No check workflow runs automatically in a private repo.** Checks are `workflow_dispatch`
+   only (run them by hand from the Actions tab when you want a CI run). The gate is local: a
+   pre-push hook runs the quick checks on every push and the full release checks when a `v*` tag
+   is pushed; the private `release.yml` only dispatches.
 2. **Build and publish only in a public repo.** A private repo pays for every minute (macOS at a
    multiple); a public repo pays nothing on standard runners. Never use larger runners.
 3. **Never attach self-hosted runners to a public repo.** A fork's pull request could run code on
@@ -43,12 +45,17 @@ tag vX.Y.Z  ─► release.yml                release.yml (source mode)
 
 ### Private app repo
 
-- [ ] Every check workflow (`ci.yml`, `tests.yml`, …): triggers are `workflow_call` and
-      `workflow_dispatch` only, and **Linux runners only** (`rust-checks.yml` with
-      `os: '["ubuntu-24.04"]'`; no `macos-*`/`windows-*` jobs). The public build compiles, lints
-      and bundles every platform for free; a macOS check here bills about 10× per release.
+- [ ] A pre-push hook that is the release gate. Branch push: quick checks (lint, format). `v*` tag
+      push: refuse a dirty tree or a tag that is not `HEAD`, then run every check the old CI ran
+      (types, frontend build, `cargo fmt`, `clippy -D warnings`, generated bindings, `cargo audit`).
+      Enable it for every clone from `package.json`:
+      `"prepare": "git rev-parse --is-inside-work-tree >/dev/null 2>&1 && git config core.hooksPath .githooks || true"`
+      (or lefthook). Never skip it for a tag.
+- [ ] Check workflows (`ci.yml`, `tests.yml`, …): `workflow_dispatch` only, **Linux runners only**
+      (`rust-checks.yml` with `os: '["ubuntu-24.04"]'`). They are for a by-hand CI run; nothing
+      calls them.
 - [ ] `release.yml` from [`templates/dispatch-release.yml`](../templates/dispatch-release.yml): on
-      `v*` tags, call each check workflow, then `repository_dispatch` the tag to the releases repo.
+      `v*` tags, one job that `repository_dispatch`es the tag to the releases repo.
 - [ ] Secret `RELEASES_TOKEN`: a fine-grained token with **Contents: read and write** on the
       releases repo (a repository dispatch needs nothing more).
 - [ ] `src-tauri/tauri.conf.json`:
@@ -92,13 +99,14 @@ only that workflow, then delete the branch and the temporary token.
 
 ## Releasing
 
-1. Run the local gates (`pnpm ci:local`, `pnpm preflight`, or the app's equivalent).
+1. Run the local gates (`pnpm ci:local`, `pnpm preflight`, or the app's equivalent); the tag
+   push runs them again in the pre-push hook.
 2. Bump the version everywhere it lives (`tauri.conf.json`, the crate in `Cargo.toml` and its
    `Cargo.lock` entry, `package.json`, platform `tauri.*.conf.json` files that carry a version),
    preferably with the app's version tool or `pnpm release`.
 3. Add the `## [X.Y.Z] - YYYY-MM-DD` CHANGELOG heading (the Unreleased entries move under it).
 4. Commit, tag `vX.Y.Z` (or `vX.Y.Z-alpha.N` / `-beta.N`), and push the branch and tag together.
-5. Watch the private repo's Release run (the checks), then the releases repo's Release run.
+5. The private Release run only dispatches (seconds); watch the releases repo's Release run.
 
 Channels: a prerelease goes to `latest-<channel>.json`, a `<cask>@<channel>` cask, skips the pacman
 repo and drops MSI (WiX cannot encode `-alpha.N`; NSIS ships). Prove a new app or a changed
@@ -118,7 +126,7 @@ pipeline with an alpha before its first stable tag.
 | Symptom | Cause | Fix |
 |---|---|---|
 | `startup_failure`, no jobs | A called workflow asks for permissions the caller job does not grant | Grant `id-token: write` and `attestations: write` on the release job |
-| Every job refused: "an Actions budget is preventing further use" | Org budget used up by private-repo minutes | Builds in public repos; checks only per release |
+| Every job refused: "an Actions budget is preventing further use" | Org budget used up by private-repo minutes | Builds in public repos; checks run locally in the pre-push hook |
 | Run never starts on a tag push | Actions disabled in that repo, or the workflow disabled | Enable Actions; dispatch the run by hand with the tag |
 | `failed to notarize app … not signed with a valid Developer ID certificate` on a `.dylib` | Bundled resource not code-signed | Sign it in `beforeBundleCommand` |
 | `appstreamcli compose failed … no-valid-category` (Flatpak) | No `bundle.category` | Set it in `tauri.conf.json` |

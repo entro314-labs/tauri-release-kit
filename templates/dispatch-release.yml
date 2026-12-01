@@ -1,6 +1,7 @@
-# Source mode, private side: on a version tag, run this repo's tests (free on self-hosted
-# runners) and hand the build to the public releases repo (templates/release-source-mode.yml).
-# Only the dispatch call is billed here, a few seconds on ubuntu-latest.
+# Source mode, private side: on a version tag, hand the build to the public releases repo
+# (templates/release-source-mode.yml). No checks run here: every minute in a private repo is
+# billed, so the release gate is a local pre-push hook that runs the full checks when a v* tag
+# is pushed (docs/PUBLISHING.md). Only this one short job is billed.
 #
 # RELEASES_TOKEN is the fine-grained PAT the kit already uses for releases_repo
 # (Contents: read and write on the releases repo); a repository_dispatch needs nothing more.
@@ -26,14 +27,7 @@ permissions:
   contents: read
 
 jobs:
-  # Replace with your own test gate (e.g. `uses: ./.github/workflows/test.yml` with the tag).
-  tests:
-    uses: ./.github/workflows/test.yml
-    with:
-      ref: ${{ inputs.tag || github.ref }}
-
   dispatch:
-    needs: tests
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
