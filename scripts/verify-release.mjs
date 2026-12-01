@@ -3,9 +3,7 @@
  *
  * The job checks this file out of the kit at the exact commit the caller pinned
  * (job.workflow_repository @ job.workflow_sha) and calls `run()` from actions/github-script,
- * which supplies the authenticated Octokit client. Everything else here is a pure function
- * with tests in verify-release.test.mjs — the checks used to live inline in the workflow,
- * where nothing could exercise them short of a real release.
+ * which supplies the authenticated Octokit client. Everything else here is a pure function.
  *
  * What it proves before the draft flips public, accumulating every failure instead of
  * stopping at the first:

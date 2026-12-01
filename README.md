@@ -564,8 +564,7 @@ bundle `flatpak.yml` attaches after publish is not in `SHA256SUMS`.
 ## What verify-release proves
 
 Before the draft is published, `verify-release` runs
-[`scripts/verify-release.mjs`](scripts/verify-release.mjs) (unit-tested with
-`node --test`) against the draft through the API and fails the release, listing
+[`scripts/verify-release.mjs`](scripts/verify-release.mjs) against the draft through the API and fails the release, listing
 every problem at once, unless:
 
 - the release is still a draft, marked prerelease exactly when the channel is
