@@ -737,6 +737,9 @@ Rules learned running the kit's consumers this way:
 
 ## Docs
 
+- [docs/PUBLISHING.md](docs/PUBLISHING.md) — the publishing playbook: setting up an
+  app (private source + public releases repo), releasing, recovering a
+  failed run, and the failures seen so far
 - [docs/GOTCHAS.md](docs/GOTCHAS.md) — why the pipeline looks the way it
   does; every entry is a failure that actually happened
 - [docs/SIGNING.md](docs/SIGNING.md) — macOS, Windows and Linux distribution
