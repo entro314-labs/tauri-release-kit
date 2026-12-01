@@ -135,3 +135,7 @@ pipeline with an alpha before its first stable tag.
 | Frontend build: "Expected @voidzero-dev/vite-plus-core@X, but found Y" | `vite` alias in the catalog lags `vite-plus` | Point the alias at the core version `vite-plus` expects |
 | Mac legs fail only on hosted runners | `APPLE_SIGNING_IDENTITY` without `APPLE_CERTIFICATE` | Provide the certificate (organization secret) |
 | Adding a deploy key: "Deploy keys are disabled for this repository" | Organization policy | Enable deploy keys for the organization, or use `SOURCE_TOKEN` |
+| A lefthook pre-push gate never runs for a tag push | lefthook skips a pre-push `run` job when the push carries no files, and a tag for an already-pushed commit carries none | Make the gate a lefthook `script` job (scripts are not filtered), or use a plain `core.hooksPath` hook |
+| The local gate passes, the release fails clippy or compile | mise (or another manager) exports `RUSTUP_TOOLCHAIN`, which beats `rust-toolchain.toml`, so the gate ran a different Rust | In the hook: `unset RUSTUP_TOOLCHAIN` and put `${CARGO_HOME:-$HOME/.cargo}/bin` first on `PATH` |
+| `pnpm doctor` "passes" without linting or building | pnpm 12 has a built-in `doctor` that shadows the script | Call scripts that share a pnpm command name with `pnpm run <name>` |
+| Every leg fails "Found version mismatched Tauri packages" after a bump | npm moved to the new minor, the crates were held (e.g. by a pinned gtk) | Bump the crates with the npm packages; check major.minor of every `@tauri-apps/*` against `Cargo.lock` in the local gate |
