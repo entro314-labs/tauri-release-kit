@@ -76,6 +76,15 @@ on:
         required: false
         type: string
         default: 'macos-15'
+      os:
+        description: >-
+          JSON list of the runners to check on, e.g. '["ubuntu-24.04"]'. Empty = Linux, macOS
+          (macos_runner) and Windows. A private repo whose release builds in a public releases repo
+          (source mode) should pass '["ubuntu-24.04"]': macOS and Windows minutes are billed in the
+          private repo, and the release build compiles and lints those targets for free anyway.
+        required: false
+        type: string
+        default: ''
 
 # Each job declares what it needs; in a workflow_call the caller's grant is the ceiling.
 permissions:
@@ -86,7 +95,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, '${{ inputs.macos_runner }}', windows-2022]
+        os: ${{ fromJSON(inputs.os != '' && inputs.os || format('["ubuntu-24.04","{0}","windows-2022"]', inputs.macos_runner)) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     permissions:

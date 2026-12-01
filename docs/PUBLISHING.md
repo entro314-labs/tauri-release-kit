@@ -44,7 +44,9 @@ tag vX.Y.Z  ─► release.yml                release.yml (source mode)
 ### Private app repo
 
 - [ ] Every check workflow (`ci.yml`, `tests.yml`, …): triggers are `workflow_call` and
-      `workflow_dispatch` only.
+      `workflow_dispatch` only, and **Linux runners only** (`rust-checks.yml` with
+      `os: '["ubuntu-24.04"]'`; no `macos-*`/`windows-*` jobs). The public build compiles, lints
+      and bundles every platform for free; a macOS check here bills about 10× per release.
 - [ ] `release.yml` from [`templates/dispatch-release.yml`](../templates/dispatch-release.yml): on
       `v*` tags, call each check workflow, then `repository_dispatch` the tag to the releases repo.
 - [ ] Secret `RELEASES_TOKEN`: a fine-grained token with **Contents: read and write** on the
