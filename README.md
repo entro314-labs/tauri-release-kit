@@ -644,7 +644,8 @@ there for nothing:
 - The public releases repo runs the kit with `source_repo: 'owner/private-app'` and a
   `tag` ([`templates/release-source-mode.yml`](templates/release-source-mode.yml)). Every job
   checks the private source out with `SOURCE_DEPLOY_KEY`, a read-only deploy key on that one
-  repo, and publishes to the repo it runs in. `releases_repo` and `RELEASES_TOKEN` are not
+  repo (or `SOURCE_TOKEN`, a fine-grained PAT with Contents: read on it, where the organization
+  disables deploy keys), and publishes to the repo it runs in. `releases_repo` and `RELEASES_TOKEN` are not
   needed there, and `post_release_bump` never runs.
 - The private app repo keeps its tests (on self-hosted runners, free) and only sends a
   `repository_dispatch` with the tag ([`templates/dispatch-release.yml`](templates/dispatch-release.yml)),

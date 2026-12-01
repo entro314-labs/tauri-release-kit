@@ -502,6 +502,11 @@ on:
           Private half of a READ-ONLY deploy key on source_repo (source mode). Store it as a
           repository-level secret: jobs outside `environment` (rust-fmt) check the source out too.
         required: false
+      SOURCE_TOKEN:
+        description: >-
+          Alternative to SOURCE_DEPLOY_KEY where deploy keys are disabled: a fine-grained PAT (or
+          GitHub App token) with Contents: read on source_repo only. Repository-level secret.
+        required: false
       RELEASES_TOKEN:
         description: >-
           Fine-grained PAT with Contents:RW on releases_repo. Required when
@@ -623,9 +628,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The app's source: this repo, or `source_repo` read with SOURCE_DEPLOY_KEY (source mode).
+          # The app's source: this repo, or `source_repo` read with SOURCE_DEPLOY_KEY or SOURCE_TOKEN (source mode).
           repository: ${{ inputs.source_repo || github.repository }}
           ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          token: ${{ secrets.SOURCE_TOKEN || github.token }}
           # A dispatch retry names the tag; without this it would build whatever the
           # default branch is at retry time and attach that beside the tag's assets.
           ref: ${{ inputs.tag || github.ref }}
@@ -759,9 +765,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The app's source: this repo, or `source_repo` read with SOURCE_DEPLOY_KEY (source mode).
+          # The app's source: this repo, or `source_repo` read with SOURCE_DEPLOY_KEY or SOURCE_TOKEN (source mode).
           repository: ${{ inputs.source_repo || github.repository }}
           ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          token: ${{ secrets.SOURCE_TOKEN || github.token }}
           # A dispatch retry names the tag; without this it would build whatever the
           # default branch is at retry time and attach that beside the tag's assets.
           ref: ${{ inputs.tag || github.ref }}
@@ -956,9 +963,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The app's source: this repo, or `source_repo` read with SOURCE_DEPLOY_KEY (source mode).
+          # The app's source: this repo, or `source_repo` read with SOURCE_DEPLOY_KEY or SOURCE_TOKEN (source mode).
           repository: ${{ inputs.source_repo || github.repository }}
           ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          token: ${{ secrets.SOURCE_TOKEN || github.token }}
           # The tag's commit as check-changelog resolved it (a dispatch retry names the tag;
           # without a ref it would build whatever the default branch is at retry time).
           ref: ${{ needs.check-changelog.outputs.sha }}
@@ -1119,9 +1127,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The app's source: this repo, or `source_repo` read with SOURCE_DEPLOY_KEY (source mode).
+          # The app's source: this repo, or `source_repo` read with SOURCE_DEPLOY_KEY or SOURCE_TOKEN (source mode).
           repository: ${{ inputs.source_repo || github.repository }}
           ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          token: ${{ secrets.SOURCE_TOKEN || github.token }}
           # The tag's commit as check-changelog resolved it (a dispatch retry names the tag;
           # without a ref it would build whatever the default branch is at retry time).
           ref: ${{ needs.check-changelog.outputs.sha }}
@@ -2327,9 +2336,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The app's source: this repo, or `source_repo` read with SOURCE_DEPLOY_KEY (source mode).
+          # The app's source: this repo, or `source_repo` read with SOURCE_DEPLOY_KEY or SOURCE_TOKEN (source mode).
           repository: ${{ inputs.source_repo || github.repository }}
           ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          token: ${{ secrets.SOURCE_TOKEN || github.token }}
           ref: ${{ needs.check-changelog.outputs.sha }}
           path: app
 
@@ -2657,9 +2667,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The app's source: this repo, or `source_repo` read with SOURCE_DEPLOY_KEY (source mode).
+          # The app's source: this repo, or `source_repo` read with SOURCE_DEPLOY_KEY or SOURCE_TOKEN (source mode).
           repository: ${{ inputs.source_repo || github.repository }}
           ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          token: ${{ secrets.SOURCE_TOKEN || github.token }}
           ref: ${{ needs.check-changelog.outputs.sha }}
           path: app
 

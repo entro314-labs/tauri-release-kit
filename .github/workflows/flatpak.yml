@@ -123,6 +123,9 @@ on:
       SOURCE_DEPLOY_KEY:
         description: 'Private half of a read-only deploy key on source_repo (source mode). Repository-level secret.'
         required: false
+      SOURCE_TOKEN:
+        description: 'Alternative to SOURCE_DEPLOY_KEY: fine-grained PAT with Contents: read on source_repo. Repository-level secret.'
+        required: false
       RELEASES_TOKEN:
         description: 'Fine-grained PAT with Contents:RW on releases_repo. Required when releases_repo is set.'
         required: false
@@ -171,6 +174,7 @@ jobs:
           # The app's source: this repo, or `source_repo` at the released tag (source mode).
           repository: ${{ inputs.source_repo || github.repository }}
           ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          token: ${{ secrets.SOURCE_TOKEN || github.token }}
           ref: ${{ inputs.source_repo != '' && inputs.tag || '' }}
 
       - name: Resolve release

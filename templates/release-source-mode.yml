@@ -5,7 +5,9 @@
 #
 # Before the first run, in THIS public repo:
 #   - SOURCE_DEPLOY_KEY: private half of a read-only deploy key on the private source repo
-#     (repository-level secret; `gh repo deploy-key add` on the source, `gh secret set` here).
+#     (repository-level secret; `gh repo deploy-key add` on the source, `gh secret set` here),
+#     or, where the organization disables deploy keys, SOURCE_TOKEN: a fine-grained PAT with
+#     Contents: read on that repo only.
 #   - The signing and publishing secrets the private repo's release used (TAURI_SIGNING_*,
 #     APPLE_*, LINUX_GPG_*, HOMEBREW_TAP_TOKEN, ...). RELEASES_TOKEN is not needed: releases
 #     land on this repo with its own GITHUB_TOKEN.
@@ -61,6 +63,7 @@ jobs:
       # Runner inputs: leave the GitHub-hosted defaults.
     secrets:
       SOURCE_DEPLOY_KEY: ${{ secrets.SOURCE_DEPLOY_KEY }}
+      SOURCE_TOKEN: ${{ secrets.SOURCE_TOKEN }}
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       # ...every other signing/publishing secret the app's release passes (see templates/release.yml)
