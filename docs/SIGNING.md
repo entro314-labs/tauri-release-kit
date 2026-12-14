@@ -379,7 +379,7 @@ Inspect an embedded signature directly with
 With `cosign_sign: true` the release also ships a keyless Sigstore bundle for
 `SHA256SUMS` and for each AppImage (`<file>.sigstore.json`), signed by the
 kit's release workflow through GitHub's OIDC identity - no key to manage or
-publish. Verify one with:
+publish. Use Cosign 3.1.6 or later to verify a bundle.
 
 ```bash
 cosign verify-blob MyApp_1.0.0_amd64.AppImage \

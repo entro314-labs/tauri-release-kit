@@ -46,7 +46,8 @@ FAIL=0
 CHECKED=0
 
 while IFS= read -r -d '' FILE; do
-  file -b "$FILE" | grep -q 'Mach-O' || continue
+  DESC="$(file -b "$FILE")"
+  [[ "$DESC" == *Mach-O* ]] || continue
   CHECKED=$((CHECKED + 1))
   # Line one (per architecture slice) names the file itself and ends in ':';
   # every load command after it is "<tab><path> (compatibility version …)".

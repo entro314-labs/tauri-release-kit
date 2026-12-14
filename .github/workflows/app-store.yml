@@ -445,7 +445,7 @@ jobs:
           # across macOS releases, so accept any form that mentions the key.
           ENTITLEMENTS="$( { codesign -d --entitlements - --xml "$APP" 2>/dev/null; \
                             codesign -d --entitlements :- "$APP" 2>/dev/null; } || true )"
-          if ! printf '%s' "$ENTITLEMENTS" | grep -q 'com.apple.security.app-sandbox'; then
+          if ! [[ "$ENTITLEMENTS" == *'com.apple.security.app-sandbox'* ]]; then
             echo "::error::${PRODUCT}.app is not sandboxed — bundle.macOS.entitlements must point at an Entitlements.plist containing com.apple.security.app-sandbox. App Store review rejects unsandboxed submissions."
             exit 1
           fi

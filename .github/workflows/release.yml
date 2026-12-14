@@ -656,7 +656,7 @@ jobs:
           # Only the two prerelease channels the pipeline has exist: any other suffix
           # (-rc.1, -next) would fall through the channel switch below to "stable" and
           # be published as the latest release every stable client updates to.
-          if ! printf '%s' "$VERSION" | grep -Eq '^v?[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta)(\.[0-9]+)?)?$'; then
+          if ! [[ "$VERSION" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta)(\.[0-9]+)?)?$ ]]; then
             echo "::error::Version '$VERSION' is not a valid release tag (expected vX.Y.Z, vX.Y.Z-alpha.N or vX.Y.Z-beta.N — alpha and beta are the only channels)"
             exit 1
           fi
@@ -868,7 +868,7 @@ jobs:
               || { echo "::error::Unknown target '$t' in targets input"; exit 1; }
           done
           for t in $BUILD_LIST; do
-            printf '%s\n' "$TARGET_LIST" | grep -qx -- "$t" \
+            grep -Fxq -- "$t" <<<"$TARGET_LIST" \
               || { echo "::error::build_targets entry '$t' is not in this app's targets set"; exit 1; }
           done
           # --- Bundle formats per OS -------------------------------------
@@ -879,7 +879,7 @@ jobs:
           # paid for); a format that merely CANNOT work on a given leg is
           # dropped with a warning, so one impossible combination never costs
           # an otherwise-shippable release.
-          ships() { printf '%s\n' "$TARGET_LIST" | grep -q "^$1-"; }
+          ships() { grep -q "^$1-" <<<"$TARGET_LIST"; }
           check_formats() {
             local os="$1" allowed="$2" required="$3" list="$4"
             for f in $list; do
@@ -889,7 +889,7 @@ jobs:
                 *) echo "::error::Unknown ${os} bundle format '$f' (allowed: ${allowed})"; exit 1 ;;
               esac
             done
-            if ships "$os" && ! printf '%s\n' "$list" | grep -qx -- "$required"; then
+            if ships "$os" && ! grep -Fxq -- "$required" <<<"$list"; then
               echo "::error::${os} targets are shipped but '${required}' is missing from the ${os}_bundles input — the updater manifest cannot be built without it"
               exit 1
             fi
@@ -908,8 +908,8 @@ jobs:
           #   2. WiX has no ARM64 target at all.
           WIN_X64_LIST="$WIN_LIST"
           WIN_ARM_LIST="$WIN_LIST"
-          if printf '%s\n' "$WIN_LIST" | grep -qx msi; then
-            if printf '%s' "${VERSION#v}" | grep -q -- '-'; then
+          if grep -Fxq msi <<<"$WIN_LIST"; then
+            if [[ "$VERSION" == *-* ]]; then
               echo "::warning::Dropping the msi bundle for prerelease ${VERSION} — WiX rejects non-numeric semver pre-release identifiers. NSIS still ships on every Windows leg."
               WIN_X64_LIST=$(printf '%s\n' "$WIN_X64_LIST" | grep -vx msi || true)
             fi
@@ -1359,7 +1359,8 @@ jobs:
             security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
             # shellcheck disable=SC2046 # one keychain path per line, none with spaces
             security list-keychains -d user -s "$KEYCHAIN" $(cat "$RUNNER_TEMP/original-keychains.txt")
-            if ! security find-identity -v -p codesigning "$KEYCHAIN" | grep -qF "$APPLE_SIGNING_IDENTITY"; then
+            IDENTITIES="$(security find-identity -v -p codesigning "$KEYCHAIN")"
+            if ! grep -Fq -- "$APPLE_SIGNING_IDENTITY" <<<"$IDENTITIES"; then
               echo "::error::APPLE_CERTIFICATE does not hold the identity APPLE_SIGNING_IDENTITY names"
               exit 1
             fi
@@ -1559,9 +1560,9 @@ jobs:
           KEY_FILE="${RUNNER_TEMP}/linux-signing.asc"
           # Accept the armored key directly or base64-wrapped (the GitHub
           # secrets UI mangles neither, but people reach for base64 anyway).
-          if printf '%s' "$LINUX_GPG_PRIVATE_KEY" | grep -q 'BEGIN PGP PRIVATE KEY'; then
+          if [[ "$LINUX_GPG_PRIVATE_KEY" == *'BEGIN PGP PRIVATE KEY'* ]]; then
             printf '%s\n' "$LINUX_GPG_PRIVATE_KEY" > "$KEY_FILE"
-          elif printf '%s' "$LINUX_GPG_PRIVATE_KEY" | base64 --decode 2>/dev/null | grep -q 'BEGIN PGP PRIVATE KEY'; then
+          elif printf '%s' "$LINUX_GPG_PRIVATE_KEY" | base64 --decode 2>/dev/null | grep -a 'BEGIN PGP PRIVATE KEY' >/dev/null; then
             printf '%s' "$LINUX_GPG_PRIVATE_KEY" | base64 --decode > "$KEY_FILE"
           else
             echo "::error::LINUX_GPG_PRIVATE_KEY is neither an ASCII-armored private key nor base64 of one. Export it with 'gpg --armor --export-secret-keys <KEY_ID>'."
@@ -1906,7 +1907,8 @@ jobs:
           set -euo pipefail
           FLOOR=""
           while IFS= read -r -d '' BIN; do
-            file "$BIN" | grep -q ELF || continue
+            DESC="$(file -b "$BIN")"
+            [[ "$DESC" == *ELF* ]] || continue
             NEED="$(objdump -T "$BIN" | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/^GLIBC_//' | sort -V | tail -1 || true)"
             [ -n "$NEED" ] || continue
             echo "$(basename "$BIN") needs glibc ${NEED}"
@@ -2120,7 +2122,7 @@ jobs:
             APPIMAGE="$(find "$BUNDLE_DIR/appimage" -maxdepth 1 -name '*.AppImage' -print -quit 2>/dev/null || true)"
             if [ -z "$APPIMAGE" ]; then
               echo "::warning::appimage is in this leg's bundle list but no .AppImage was found to verify"
-            elif "$APPIMAGE" --appimage-signature 2>/dev/null | grep -q 'PGP SIGNATURE'; then
+            elif "$APPIMAGE" --appimage-signature 2>/dev/null | grep -a 'PGP SIGNATURE' >/dev/null; then
               echo "AppImage carries an embedded signature ($(basename "$APPIMAGE"))."
             else
               echo "::warning::$(basename "$APPIMAGE") has no readable embedded signature. Note that AppImage NEVER validates its own signature — publish the key fingerprint ${KEY_ID} over TLS so users can check it with the AppImage validate tool."
@@ -2145,8 +2147,7 @@ jobs:
               if ! rpmkeys --dbpath "$RPMDB" --import "${RUNNER_TEMP}/RPM-GPG-KEY"; then
                 echo "::warning::Could not import ${KEY_ID} into a scratch rpm keyring — RPM signature not checked"
               else
-                CHECK="$(rpm --dbpath "$RPMDB" -K "$RPM" 2>&1 || true)"
-                if printf '%s' "$CHECK" | grep -qi 'signatures OK'; then
+                if CHECK="$(rpm --dbpath "$RPMDB" -K "$RPM" 2>&1)" && grep -qi 'signatures OK' <<<"$CHECK"; then
                   echo "RPM signature verified against ${KEY_ID} ($(basename "$RPM"))."
                 else
                   echo "::warning::$(basename "$RPM") did not verify against ${KEY_ID}: ${CHECK}"
@@ -2396,12 +2397,9 @@ jobs:
       - name: Install Syft
         id: syft
         uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
-        with:
-          # The action's default (1.51.1) predates the fix for GHSA-mw2c-m758-9v5q.
-          syft-version: v1.52.0
 
       # A source-level SBOM (every locked dependency Syft recognises —
-      # Cargo.lock, pnpm-lock.yaml, …) in both formats scanners ingest,
+      # Cargo.lock, pnpm-lock.yaml, …) in SPDX JSON,
       # generated before SHA256SUMS so the sums and their signature cover it.
       # Named <productName>_<version> by the same code verify-release uses.
       - name: Generate SBOM
@@ -2415,6 +2413,7 @@ jobs:
           PRODUCT="$(node .release-kit/scripts/verify-release.mjs product "$SRC_TAURI")"
           SBOM="${RUNNER_TEMP}/sbom"
           mkdir -p "$SBOM"
+          "$SYFT" version
           "$SYFT" scan dir:app --source-name "$PRODUCT" --source-version "$BARE" \
             -o "spdx-json=${SBOM}/${PRODUCT}_${BARE}.spdx.json"
           ls -l "$SBOM"
@@ -2436,9 +2435,9 @@ jobs:
             exit 0
           fi
           KEY_FILE="${RUNNER_TEMP}/linux-signing.asc"
-          if printf '%s' "$LINUX_GPG_PRIVATE_KEY" | grep -q 'BEGIN PGP PRIVATE KEY'; then
+          if [[ "$LINUX_GPG_PRIVATE_KEY" == *'BEGIN PGP PRIVATE KEY'* ]]; then
             printf '%s\n' "$LINUX_GPG_PRIVATE_KEY" > "$KEY_FILE"
-          elif printf '%s' "$LINUX_GPG_PRIVATE_KEY" | base64 --decode 2>/dev/null | grep -q 'BEGIN PGP PRIVATE KEY'; then
+          elif printf '%s' "$LINUX_GPG_PRIVATE_KEY" | base64 --decode 2>/dev/null | grep -a 'BEGIN PGP PRIVATE KEY' >/dev/null; then
             printf '%s' "$LINUX_GPG_PRIVATE_KEY" | base64 --decode > "$KEY_FILE"
           else
             echo "::error::LINUX_GPG_PRIVATE_KEY is neither an ASCII-armored private key nor base64 of one."
@@ -2640,7 +2639,7 @@ jobs:
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
-          cosign-release: v3.1.3
+          cosign-release: v3.1.6
 
       - name: Sign SHA256SUMS and the AppImages, upload the bundles
         env:
@@ -3461,7 +3460,7 @@ jobs:
             case ",$TARGETS," in *",${TARGET},"*) ;; *) continue ;; esac
             ASSET="$(jq -r --arg s "_${ARCH}-setup.exe" '[.assets[] | select(.name | endswith($s))][0] // empty | "\(.name) \(.digest)"' "${RUNNER_TEMP}/release.json")"
             NAME="${ASSET%% *}"; DIGEST="${ASSET##* }"
-            if [ -z "$NAME" ] || ! printf '%s' "$DIGEST" | grep -Eq '^sha256:[a-f0-9]{64}$'; then
+            if [ -z "$NAME" ] || ! [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
               echo "::error::No *_${ARCH}-setup.exe with a sha256 digest on ${REPO}@${VERSION}"
               exit 1
             fi
@@ -3523,7 +3522,7 @@ jobs:
         run: |
           set -euo pipefail
           BARE="${RELEASED_VERSION#v}"
-          if ! printf '%s' "$BARE" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+          if ! [[ "$BARE" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::Released version '$BARE' is not plain semver. Skipping bump."
             exit 1
           fi

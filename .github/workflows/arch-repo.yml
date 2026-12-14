@@ -200,17 +200,17 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${INPUT_TAG:-${GITHUB_REF#refs/tags/}}"
-          if ! printf '%s' "$TAG" | grep -Eq '^v?[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$'; then
+          if ! [[ "$TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]; then
             echo "::error::'$TAG' is not a semver release tag — pass the tag input explicitly when not running on a tag push"
             exit 1
           fi
-          printf '%s' "$REPO_NAME" | grep -Eq '^[a-z0-9][a-z0-9._-]*$' \
+          [[ "$REPO_NAME" =~ ^[a-z0-9][a-z0-9._-]*$ ]] \
             || { echo "::error::repo_name '$REPO_NAME' is not a valid pacman repository name (lowercase, no spaces)"; exit 1; }
-          printf '%s' "$PKGNAME" | grep -Eq '^[a-z0-9@_+][a-z0-9@._+-]*$' \
+          [[ "$PKGNAME" =~ ^[a-z0-9@_+][a-z0-9@._+-]*$ ]] \
             || { echo "::error::pkgname '$PKGNAME' is not a valid Arch package name (lowercase alphanumerics and @._+-)"; exit 1; }
-          printf '%s' "$PKGREL" | grep -Eq '^[1-9][0-9]*$' \
+          [[ "$PKGREL" =~ ^[1-9][0-9]*$ ]] \
             || { echo "::error::pkgrel must be a positive integer, got '$PKGREL'"; exit 1; }
-          printf '%s' "$KEEP" | grep -Eq '^[0-9]+$' \
+          [[ "$KEEP" =~ ^[0-9]+$ ]] \
             || { echo "::error::keep must be a non-negative integer, got '$KEEP'"; exit 1; }
           VERSION="${TAG#v}"
           # Same mapping as aur.yml: hyphens DELETED, so a prerelease sorts
@@ -264,8 +264,8 @@ jobs:
             gh release download "$TAG" --repo "$REPO" --pattern "$ASSET" --dir "$DEBS" --clobber
             # Exact filename match — a substring grep would also pull in the
             # .deb's updater .sig line.
-            ( cd "$DEBS" && awk -v a="$ASSET" '$2 == a' SHA256SUMS | grep -q . \
-                && awk -v a="$ASSET" '$2 == a' SHA256SUMS | sha256sum -c - ) \
+            ( cd "$DEBS" && awk -v a="$ASSET" '$2 == a { print; found = 1 } END { exit !found }' SHA256SUMS \
+                | sha256sum -c - ) \
               || { echo "::error::${ASSET} is missing from, or does not match, the release's SHA256SUMS"; exit 1; }
             SHA=$(sha256sum "${DEBS}/${ASSET}" | cut -d' ' -f1)
             {
@@ -372,9 +372,9 @@ jobs:
             exit 0
           fi
           KEY_FILE="${RUNNER_TEMP}/linux-signing.asc"
-          if printf '%s' "$LINUX_GPG_PRIVATE_KEY" | grep -q 'BEGIN PGP PRIVATE KEY'; then
+          if [[ "$LINUX_GPG_PRIVATE_KEY" == *'BEGIN PGP PRIVATE KEY'* ]]; then
             printf '%s\n' "$LINUX_GPG_PRIVATE_KEY" > "$KEY_FILE"
-          elif printf '%s' "$LINUX_GPG_PRIVATE_KEY" | base64 --decode 2>/dev/null | grep -q 'BEGIN PGP PRIVATE KEY'; then
+          elif printf '%s' "$LINUX_GPG_PRIVATE_KEY" | base64 --decode 2>/dev/null | grep -a 'BEGIN PGP PRIVATE KEY' >/dev/null; then
             printf '%s' "$LINUX_GPG_PRIVATE_KEY" | base64 --decode > "$KEY_FILE"
           else
             echo "::error::LINUX_GPG_PRIVATE_KEY is neither an ASCII-armored private key nor base64 of one."
@@ -582,7 +582,7 @@ jobs:
           # depends against the live Arch repos. Containers are x86_64; an
           # aarch64-only update skips the install (its database entry was
           # still written and is listed below).
-          if printf '%s' "$FOUND_ARCHES" | grep -q 'x86_64'; then
+          if [[ "$FOUND_ARCHES" == *'x86_64'* ]]; then
             docker run --rm -v "${STAGE}:/stage:ro" -e SIGNING -e KEY_ID archlinux:base bash -euo pipefail -c "
               if [ \"\$SIGNING\" = true ]; then
                 pacman-key --init >/dev/null 2>&1

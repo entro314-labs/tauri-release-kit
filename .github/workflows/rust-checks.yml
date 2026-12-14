@@ -239,7 +239,7 @@ jobs:
           ARGS=()
           for id in $(printf '%s' "$AUDIT_IGNORE" | tr ',' ' '); do
             # A typo here would silently ignore nothing, so reject it outright.
-            if ! printf '%s' "$id" | grep -Eq '^RUSTSEC-[0-9]{4}-[0-9]{4}$'; then
+            if ! [[ "$id" =~ ^RUSTSEC-[0-9]{4}-[0-9]{4}$ ]]; then
               echo "::error::audit_ignore entry '${id}' is not a RustSec ID (RUSTSEC-YYYY-NNNN)"
               exit 1
             fi
