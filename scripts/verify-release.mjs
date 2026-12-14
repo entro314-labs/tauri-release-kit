@@ -46,6 +46,32 @@ import { pathToFileURL } from 'node:url'
 
 import { assetLabel } from './asset-labels.mjs'
 
+// Both GitHub Latest and the rolling updater must move forward. Ignore build
+// metadata and compare numeric identifiers exactly, even beyond Number.MAX_SAFE_INTEGER.
+export function compareReleaseVersions(left, right) {
+  function parse(value) {
+    const match = typeof value === 'string' &&
+      /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.exec(value)
+    if (!match) throw new Error('Invalid release version')
+    const parts = [...match.slice(1, 4), ...(match[4]?.split('.') ?? [])]
+    return parts.map((part) => {
+      if (/^0\d+$/.test(part)) throw new Error('Invalid release version')
+      return /^\d+$/.test(part) ? BigInt(part) : part
+    })
+  }
+  const a = parse(left)
+  const b = parse(right)
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    if (a[i] === b[i]) continue
+    if (typeof a[i] !== typeof b[i]) return typeof a[i] === 'bigint' ? -1 : 1
+    return a[i] < b[i] ? -1 : 1
+  }
+  if (a.length === b.length) return 0
+  // A stable version wins over a prerelease. Otherwise alpha precedes alpha.1.
+  if (a.length === 3 || b.length === 3) return a.length === 3 ? 1 : -1
+  return a.length < b.length ? -1 : 1
+}
+
 /** Per-target architecture tokens tauri-action puts in each format's file name. */
 export const TARGETS = {
   'darwin-aarch64': { os: 'darwin', mac: 'aarch64' },

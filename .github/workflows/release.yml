@@ -656,7 +656,8 @@ jobs:
           # Only the two prerelease channels the pipeline has exist: any other suffix
           # (-rc.1, -next) would fall through the channel switch below to "stable" and
           # be published as the latest release every stable client updates to.
-          if ! [[ "$VERSION" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta)(\.[0-9]+)?)?$ ]]; then
+          # Reject leading zeroes here, before the publication comparator sees the tag.
+          if ! [[ "$VERSION" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta)(\.[0-9]+)?)?$ ]] || [[ "$VERSION" =~ (^v?|[.])0[0-9] ]]; then
             echo "::error::Version '$VERSION' is not a valid release tag (expected vX.Y.Z, vX.Y.Z-alpha.N or vX.Y.Z-beta.N — alpha and beta are the only channels)"
             exit 1
           fi
@@ -2813,6 +2814,15 @@ jobs:
           repositories: ${{ needs.check-changelog.outputs.releases_name }}
           permission-contents: write
 
+      # Keep the application tree separate from the trusted publication code.
+      - name: Check out the kit's scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .release-kit
+          persist-credentials: false
+
       - name: Recheck source tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -2821,7 +2831,9 @@ jobs:
           ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
           token: ${{ secrets.SOURCE_TOKEN || github.token }}
           ref: ${{ format('refs/tags/{0}', needs.check-changelog.outputs.version) }}
+          path: app
       - name: Compare tagged commit
+        working-directory: app
         env:
           SOURCE_SHA: ${{ needs.check-changelog.outputs.sha }}
         run: |
@@ -2859,38 +2871,14 @@ jobs:
             // not the highest version. A hotfix on an older line published after a
             // newer minor would capture it and offer every client a downgrade. Only
             // a stable release that is at least the current latest may take it.
-            const parse = (v) => {
-              const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-(.+))?$/.exec(v);
-              return m ? [Number(m[1]), Number(m[2]), Number(m[3]), m[4] ?? null] : null;
-            };
-            // semver §11 precedence: identifier by identifier, numeric ones by value,
-            // so alpha.10 ranks above alpha.9 and a bare alpha below alpha.1.
-            const compare = (a, b) => {
-              for (let i = 0; i < 3; i += 1) if (a[i] !== b[i]) return a[i] - b[i];
-              if (a[3] === null && b[3] === null) return 0;
-              if (a[3] === null) return 1;
-              if (b[3] === null) return -1;
-              const x = a[3].split('.'), y = b[3].split('.');
-              for (let i = 0; i < Math.max(x.length, y.length); i += 1) {
-                if (x[i] === undefined) return -1;
-                if (y[i] === undefined) return 1;
-                if (x[i] === y[i]) continue;
-                const nx = /^\d+$/.test(x[i]), ny = /^\d+$/.test(y[i]);
-                if (nx && ny) return Number(x[i]) - Number(y[i]);
-                if (nx !== ny) return nx ? -1 : 1;
-                return x[i] < y[i] ? -1 : 1;
-              }
-              return 0;
-            };
+            const { pathToFileURL } = require('node:url');
+            const { compareReleaseVersions } = await import(pathToFileURL(`${process.env.GITHUB_WORKSPACE}/.release-kit/scripts/verify-release.mjs`).href);
             let makeLatest = 'false';
             if (channel === 'stable') {
               makeLatest = 'true';
               try {
                 const { data: current } = await github.rest.repos.getLatestRelease({ owner, repo });
-                const mine = parse(process.env.VERSION);
-                const theirs = parse(current.tag_name);
-                if (!mine || !theirs) throw new Error('Cannot compare release tags');
-                if (compare(mine, theirs) < 0) {
+                if (compareReleaseVersions(process.env.VERSION, current.tag_name) < 0) {
                   makeLatest = 'false';
                   core.warning(`${process.env.VERSION} is below the current latest ${current.tag_name}; publishing without taking releases/latest`);
                 }
@@ -2939,6 +2927,7 @@ jobs:
         if: needs.create-release.outputs.channel != 'stable'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
+          VERSION: ${{ needs.create-release.outputs.version }}
           RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
           CHANNEL: ${{ needs.create-release.outputs.channel }}
           APP_NAME: ${{ inputs.app_display_name }}
@@ -2961,6 +2950,12 @@ jobs:
               owner, repo, asset_id: manifestAsset.id, headers: { accept: 'application/octet-stream' },
             });
 
+            const { pathToFileURL } = require('node:url');
+            const { compareReleaseVersions } = await import(pathToFileURL(`${process.env.GITHUB_WORKSPACE}/.release-kit/scripts/verify-release.mjs`).href);
+            const mine = JSON.parse(Buffer.from(download.data).toString('utf8')).version;
+            if (compareReleaseVersions(mine, process.env.VERSION) !== 0) {
+              throw new Error('Channel manifest does not match the release version.');
+            }
             const rollingTag = `latest-${channel}`;
             let rolling;
             try {
@@ -2987,39 +2982,12 @@ jobs:
             } else if (prior) {
               throw new Error('Interrupted mirror replacement: reconcile latest.json and latest.previous.json before retrying.');
             }
-            const mine = JSON.parse(Buffer.from(download.data).toString('utf8')).version;
             if (stale) {
               const existing = await github.rest.repos.getReleaseAsset({
                 owner, repo, asset_id: stale.id, headers: { accept: 'application/octet-stream' },
               });
               const theirs = JSON.parse(Buffer.from(existing.data).toString('utf8')).version;
-              const parse = (v) => {
-                const m = /^v?(\d+)\.(\d+)\.(\d+)(?:-(.+))?$/.exec(v);
-                return m ? [Number(m[1]), Number(m[2]), Number(m[3]), m[4] ?? null] : null;
-              };
-              // semver §11 precedence, as in publish-release above: alpha.10 ranks
-              // above alpha.9, which a string comparison gets backwards.
-              const compare = (a, b) => {
-                for (let i = 0; i < 3; i += 1) if (a[i] !== b[i]) return a[i] - b[i];
-                if (a[3] === null && b[3] === null) return 0;
-                if (a[3] === null) return 1;
-                if (b[3] === null) return -1;
-                const x = a[3].split('.'), y = b[3].split('.');
-                for (let i = 0; i < Math.max(x.length, y.length); i += 1) {
-                  if (x[i] === undefined) return -1;
-                  if (y[i] === undefined) return 1;
-                  if (x[i] === y[i]) continue;
-                  const nx = /^\d+$/.test(x[i]), ny = /^\d+$/.test(y[i]);
-                  if (nx && ny) return Number(x[i]) - Number(y[i]);
-                  if (nx !== ny) return nx ? -1 : 1;
-                  return x[i] < y[i] ? -1 : 1;
-                }
-                return 0;
-              };
-              const a = parse(mine);
-              const b = parse(theirs);
-              if (!a || !b) throw new Error('Cannot compare channel versions');
-              if (compare(a, b) < 0) {
+              if (compareReleaseVersions(mine, theirs) < 0) {
                 core.warning(`${rollingTag}/latest.json already points at ${theirs}, newer than ${mine}; leaving it`);
                 return;
               }
