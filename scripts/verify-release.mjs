@@ -39,6 +39,7 @@
  * stored, with the expected name put through the same renaming (`safeName`).
  */
 
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -651,6 +652,8 @@ export async function run({ github, core, env, sleep = (ms) => new Promise((reso
     core.setFailed(`Release ${tag} on ${owner}/${repo} failed verification:\n  - ${failed.map((c) => `${c.name}: ${c.detail}`).join('\n  - ')}\nPresent: ${release.assets.map((a) => a.name).join(', ')}${repair}`)
     return
   }
+  const snapshot = JSON.stringify(release.assets.map(a => [a.name, a.id, a.size, a.digest]).sort())
+  core.setOutput('snapshot', createHash('sha256').update(snapshot).digest('hex'))
   core.info(`Verified ${release.assets.length} assets and ${targets.length} updater platforms on ${owner}/${repo} ${tag}.`)
 }
 

@@ -1,6 +1,7 @@
 # Thin caller for the shared Tauri release pipeline.
 # Copy to .github/workflows/release.yml in your app repo and fill in the
-# inputs. Full consumer checklist: tauri-release-kit README.
+# inputs. Pin pnpm in the package.json next to the workspace pnpm-lock.yaml.
+# Full consumer checklist: tauri-release-kit README.
 #
 # The `release` job is the pipeline. The jobs after it are OPTIONAL
 # distribution channels chained with `needs: release` and gated on its
@@ -149,6 +150,7 @@ jobs:
     permissions:
       contents: write
     with:
+      source_sha: ${{ needs.release.outputs.source_sha }}
       tag: ${{ inputs.tag || '' }}
       # environment: 'release'         # ← same as the release job's, if set
       releases_repo: 'my-org/myapp-releases'
@@ -241,6 +243,7 @@ jobs:
       cancel-in-progress: false
     uses: entro314-labs/tauri-release-kit/.github/workflows/app-store.yml@main
     with:
+      source_sha: ${{ needs.release.outputs.source_sha }}
       tag: ${{ inputs.tag || '' }}
       # environment: 'release'         # ← same as the release job's, if set
       project_path: 'apps/desktop'

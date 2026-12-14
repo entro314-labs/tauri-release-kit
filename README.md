@@ -51,6 +51,11 @@ distribution channels chain off `release.yml` with `needs:` in one caller file; 
 | APT / DNF repositories (GitHub Pages) | the released `.deb` / `.rpm` | `linux-repos.yml` |
 | Mac App Store / iOS App Store | source (separate, sandboxed build) | `app-store.yml` |
 
+Commit `pnpm-lock.yaml` and an exact pnpm version in the adjacent `package.json`
+(`"packageManager": "pnpm@10.20.0"` for example, or an exact `devEngines.packageManager`).
+Setup, installation and the Rust checks cache use the nearest lockfile from
+`project_path` through the repository root.
+
 Assumptions about the calling repo: pnpm frontend (built via
 `beforeBuildCommand`), Tauri project at `<project_path>/src-tauri` with
 per-OS overlay configs, a pinned `rust-toolchain.toml` at the repo root, and
@@ -790,3 +795,12 @@ simplifying, and document new failure modes when you work around them.
 ## License
 
 [MIT](LICENSE)
+
+## Retrying a release
+
+Use one caller repository per release destination. GitHub concurrency groups are
+repository-local. Route all writers for a shared destination through that caller.
+Publication queues by destination and checks the source tag again before publishing.
+A reused draft must retain the source repository and commit marker in its notes.
+For an older or mismatched draft, inspect its contents and rebuild all targets in a
+fresh draft. Keep only the formats, architectures and signing key in the selected plan.

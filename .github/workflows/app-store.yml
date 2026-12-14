@@ -30,8 +30,12 @@ on:
     inputs:
       tag:
         description: >-
-          Release tag to build (vX.Y.Z). Defaults to the triggering ref. Pass the
-          caller's dispatch tag input, or a dispatch retry builds the branch HEAD.
+          Release tag to build (vX.Y.Z). Defaults to the triggering tag name.
+        required: false
+        type: string
+        default: ''
+      source_sha:
+        description: Commit from the release workflow when chained after publication
         required: false
         type: string
         default: ''
@@ -215,12 +219,38 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.prereq.outputs.ready == 'true'
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ inputs.source_sha || format('refs/tags/{0}', inputs.tag || github.ref_name) }}
           persist-credentials: false
+
+      - name: Resolve pnpm workspace
+        id: workspace
+        if: steps.prereq.outputs.ready == 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PROJECT_PATH: ${{ inputs.project_path }}
+        with:
+          script: |
+            const fs = require('node:fs'), path = require('node:path');
+            const root = fs.realpathSync('.');
+            let dir = fs.realpathSync(process.env.PROJECT_PATH);
+            if (dir !== root && !dir.startsWith(root + path.sep)) throw new Error('Project outside checkout');
+            while (!fs.existsSync(path.join(dir, 'pnpm-lock.yaml'))) {
+              if (dir === root) throw new Error('No pnpm-lock.yaml above project');
+              dir = path.dirname(dir);
+            }
+            const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+            const engine = pkg.devEngines?.packageManager;
+            const pin = pkg.packageManager ?? (engine?.name === 'pnpm' && 'pnpm@' + engine.version);
+            if (!/^pnpm@\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/.test(pin)) {
+              throw new Error('Pin an exact pnpm version in the package.json next to pnpm-lock.yaml');
+            }
+            core.setOutput('dir', path.relative(root, dir).split(path.sep).join('/') || '.');
 
       - name: Install pnpm
         if: steps.prereq.outputs.ready == 'true'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: ${{ steps.workspace.outputs.dir }}/package.json
 
       - name: Setup Node.js
         if: steps.prereq.outputs.ready == 'true'
@@ -246,6 +276,7 @@ jobs:
 
       - name: Install dependencies
         if: steps.prereq.outputs.ready == 'true'
+        working-directory: ${{ steps.workspace.outputs.dir }}
         run: pnpm install --frozen-lockfile
 
       # Both certificates go into ONE throwaway keychain that is made default
@@ -444,6 +475,19 @@ jobs:
       # Validation runs Apple's full submission checks WITHOUT consuming the
       # build number, so it is the honest way to test this pipeline. Upload
       # only follows when validation passes.
+      - name: Confirm App Store source
+        if: steps.prereq.outputs.ready == 'true'
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git check-ref-format "refs/tags/$TAG"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::$auth"
+          git -c "http.$GITHUB_SERVER_URL/.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "refs/tags/$TAG"
+          [[ "$(git rev-parse 'FETCH_HEAD^{commit}')" == "$(git rev-parse HEAD)" ]] || { echo "::error::Source tag changed"; exit 1; }
+
       - name: Validate and upload to App Store Connect
         if: steps.prereq.outputs.ready == 'true'
         env:
@@ -524,12 +568,38 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.prereq.outputs.ready == 'true'
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ inputs.source_sha || format('refs/tags/{0}', inputs.tag || github.ref_name) }}
           persist-credentials: false
+
+      - name: Resolve pnpm workspace
+        id: workspace
+        if: steps.prereq.outputs.ready == 'true'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PROJECT_PATH: ${{ inputs.project_path }}
+        with:
+          script: |
+            const fs = require('node:fs'), path = require('node:path');
+            const root = fs.realpathSync('.');
+            let dir = fs.realpathSync(process.env.PROJECT_PATH);
+            if (dir !== root && !dir.startsWith(root + path.sep)) throw new Error('Project outside checkout');
+            while (!fs.existsSync(path.join(dir, 'pnpm-lock.yaml'))) {
+              if (dir === root) throw new Error('No pnpm-lock.yaml above project');
+              dir = path.dirname(dir);
+            }
+            const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+            const engine = pkg.devEngines?.packageManager;
+            const pin = pkg.packageManager ?? (engine?.name === 'pnpm' && 'pnpm@' + engine.version);
+            if (!/^pnpm@\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/.test(pin)) {
+              throw new Error('Pin an exact pnpm version in the package.json next to pnpm-lock.yaml');
+            }
+            core.setOutput('dir', path.relative(root, dir).split(path.sep).join('/') || '.');
 
       - name: Install pnpm
         if: steps.prereq.outputs.ready == 'true'
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: ${{ steps.workspace.outputs.dir }}/package.json
 
       - name: Setup Node.js
         if: steps.prereq.outputs.ready == 'true'
@@ -553,6 +623,7 @@ jobs:
 
       - name: Install dependencies
         if: steps.prereq.outputs.ready == 'true'
+        working-directory: ${{ steps.workspace.outputs.dir }}
         run: pnpm install --frozen-lockfile
 
       - name: Stage App Store Connect API key
@@ -617,6 +688,19 @@ jobs:
             echo "Xcode automatic signing (App Store Connect API key)."
           fi
           pnpm exec tauri ios build --export-method app-store-connect --ci
+
+      - name: Confirm App Store source
+        if: steps.prereq.outputs.ready == 'true'
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git check-ref-format "refs/tags/$TAG"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::$auth"
+          git -c "http.$GITHUB_SERVER_URL/.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags --depth=1 origin "refs/tags/$TAG"
+          [[ "$(git rev-parse 'FETCH_HEAD^{commit}')" == "$(git rev-parse HEAD)" ]] || { echo "::error::Source tag changed"; exit 1; }
 
       - name: Validate and upload to App Store Connect
         id: upload

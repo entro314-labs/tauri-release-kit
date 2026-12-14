@@ -584,6 +584,9 @@ on:
         description: 'Optional: exported to the build for sourcemap/symbol upload tooling (non-empty only)'
         required: false
     outputs:
+      source_sha:
+        description: Tagged commit used by the build and verified before publication
+        value: ${{ jobs.check-changelog.outputs.sha }}
       published:
         description: >-
           'true' once the release is public. A job after the publish (Homebrew,
@@ -634,7 +637,7 @@ jobs:
           token: ${{ secrets.SOURCE_TOKEN || github.token }}
           # A dispatch retry names the tag; without this it would build whatever the
           # default branch is at retry time and attach that beside the tag's assets.
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ format('refs/tags/{0}', inputs.tag || github.ref_name) }}
 
       - name: Resolve version
         id: resolved
@@ -657,6 +660,7 @@ jobs:
             echo "::error::Version '$VERSION' is not a valid release tag (expected vX.Y.Z, vX.Y.Z-alpha.N or vX.Y.Z-beta.N — alpha and beta are the only channels)"
             exit 1
           fi
+          [[ "$(git rev-parse "refs/tags/$VERSION^{commit}")" == "$(git rev-parse HEAD)" ]] || exit 1
           {
             echo "VERSION=$VERSION"
             echo "BARE=${VERSION#v}"
@@ -757,6 +761,7 @@ jobs:
   # Runs in parallel with check-changelog; needs no system deps or node_modules
   # — rustup still honors the repo's pinned rust-toolchain.toml.
   rust-fmt:
+    needs: check-changelog
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -771,7 +776,7 @@ jobs:
           token: ${{ secrets.SOURCE_TOKEN || github.token }}
           # A dispatch retry names the tag; without this it would build whatever the
           # default branch is at retry time and attach that beside the tag's assets.
-          ref: ${{ inputs.tag || github.ref }}
+          ref: ${{ needs.check-changelog.outputs.sha }}
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
@@ -1031,6 +1036,8 @@ jobs:
           APP_NAME: ${{ inputs.app_display_name }}
           REL_OWNER: ${{ needs.check-changelog.outputs.releases_owner }}
           REL_NAME: ${{ needs.check-changelog.outputs.releases_name }}
+          SOURCE_REPO: ${{ inputs.source_repo || github.repository }}
+          SOURCE_SHA: ${{ needs.check-changelog.outputs.sha }}
           NOTES_FILE: ${{ steps.notes.outputs.file }}
         with:
           # Default GITHUB_TOKEN cannot write to another repo.
@@ -1038,7 +1045,8 @@ jobs:
           script: |
             const { readFileSync } = require('node:fs');
             const { VERSION, CHANNEL, APP_NAME, REL_OWNER, REL_NAME, NOTES_FILE } = process.env;
-            const body = readFileSync(NOTES_FILE, 'utf8').trim();
+            const marker = `<!-- release-source ${process.env.SOURCE_REPO}@${process.env.SOURCE_SHA} -->`;
+            const body = readFileSync(NOTES_FILE, 'utf8').trim() + '\n\n' + marker;
             const prerelease = CHANNEL !== 'stable';
             const releases = await github.paginate(github.rest.repos.listReleases, {
               owner: REL_OWNER, repo: REL_NAME, per_page: 100,
@@ -1056,6 +1064,9 @@ jobs:
             if (existing && !existing.draft) {
               core.setFailed(`A published release for ${VERSION} already exists on ${REL_OWNER}/${REL_NAME} — bump the version (or delete that release) instead of re-releasing the tag.`);
               return;
+            }
+            if (existing && !existing.body?.endsWith(marker)) {
+              throw new Error('Unverified or changed draft source. Inspect the old draft, discard it and rebuild all targets.');
             }
             if (existing) {
               core.info(`Reusing draft release ${existing.id} for ${VERSION} (retry run) — refreshing title/notes.`);
@@ -1149,8 +1160,33 @@ jobs:
 
       # After Node: pnpm/action-setup bootstraps pnpm through npm, which a linux_container image
       # (unlike the hosted images) does not ship until setup-node provides it.
+      - name: Resolve pnpm workspace
+        id: workspace
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PROJECT_PATH: ${{ inputs.project_path }}
+        with:
+          script: |
+            const fs = require('node:fs'), path = require('node:path');
+            const root = fs.realpathSync('.');
+            let dir = fs.realpathSync(process.env.PROJECT_PATH);
+            if (dir !== root && !dir.startsWith(root + path.sep)) throw new Error('Project outside checkout');
+            while (!fs.existsSync(path.join(dir, 'pnpm-lock.yaml'))) {
+              if (dir === root) throw new Error('No pnpm-lock.yaml above project');
+              dir = path.dirname(dir);
+            }
+            const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+            const engine = pkg.devEngines?.packageManager;
+            const pin = pkg.packageManager ?? (engine?.name === 'pnpm' && 'pnpm@' + engine.version);
+            if (!/^pnpm@\d+\.\d+\.\d+(?:-[\w.-]+)?(?:\+[\w.-]+)?$/.test(pin)) {
+              throw new Error('Pin an exact pnpm version in the package.json next to pnpm-lock.yaml');
+            }
+            core.setOutput('dir', path.relative(root, dir).split(path.sep).join('/') || '.');
+
       - name: Install pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: ${{ steps.workspace.outputs.dir }}/package.json
 
       # The pinned toolchain from rust-toolchain.toml is what cargo actually
       # uses; the toml MUST declare components = ["rustfmt", "clippy"], because
@@ -1216,6 +1252,7 @@ jobs:
           echo "Free space: ${BEFORE}G -> ${AFTER}G"
 
       - name: Install dependencies
+        working-directory: ${{ steps.workspace.outputs.dir }}
         run: pnpm install --frozen-lockfile
 
       - name: Rust format check
@@ -2188,7 +2225,7 @@ jobs:
             const repo = process.env.REL_NAME;
 
             const { data: release } = await github.rest.repos.getRelease({ owner, repo, release_id: releaseId });
-            const { data: assets } = await github.rest.repos.listReleaseAssets({ owner, repo, release_id: release.id });
+            const assets = await github.paginate(github.rest.repos.listReleaseAssets, { owner, repo, release_id: release.id, per_page: 100 });
 
             // `size` (bytes) is a kit extension the Tauri plugin ignores;
             // apps read it from the manifest to show download size BEFORE the
@@ -2293,7 +2330,7 @@ jobs:
             // silently shipping a manifest missing a target.
             const updateManifest = {
               version: version.replace(/^v/, ''),
-              notes: release.body || 'No release notes provided',
+              notes: release.body?.replace(/\s*<!-- release-source [^\n]+ -->$/, '') || 'No release notes provided',
               pub_date: release.published_at || new Date().toISOString(),
               platforms,
             };
@@ -2641,6 +2678,8 @@ jobs:
         run: bash .release-kit/scripts/label-assets.sh
 
   verify-release:
+    outputs:
+      snapshot: ${{ steps.verify.outputs.snapshot }}
     # Fail loud BEFORE the draft flips public. The checks live in the kit's
     # scripts/verify-release.mjs (unit-tested, see its header for the list):
     # the asset list must equal what `targets` x the *_bundles inputs produce
@@ -2746,6 +2785,10 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   publish-release:
+    concurrency:
+      group: release-publish-${{ needs.check-changelog.outputs.releases_owner }}/${{ needs.check-changelog.outputs.releases_name }}
+      queue: max
+      cancel-in-progress: false
     needs: [check-changelog, create-release, build-and-release, create-updater-json, verify-release, attest]
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -2771,10 +2814,27 @@ jobs:
           repositories: ${{ needs.check-changelog.outputs.releases_name }}
           permission-contents: write
 
+      - name: Recheck source tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: ${{ inputs.source_repo || github.repository }}
+          ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
+          token: ${{ secrets.SOURCE_TOKEN || github.token }}
+          ref: ${{ format('refs/tags/{0}', needs.check-changelog.outputs.version) }}
+      - name: Compare tagged commit
+        env:
+          SOURCE_SHA: ${{ needs.check-changelog.outputs.sha }}
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$SOURCE_SHA" ]] || { echo "::error::Source tag changed"; exit 1; }
+
       - name: Publish release
         id: publish
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
+          SNAPSHOT: ${{ needs.verify-release.outputs.snapshot }}
+          SOURCE_REPO: ${{ inputs.source_repo || github.repository }}
+          SOURCE_SHA: ${{ needs.check-changelog.outputs.sha }}
           RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
           REL_OWNER: ${{ needs.check-changelog.outputs.releases_owner }}
           REL_NAME: ${{ needs.check-changelog.outputs.releases_name }}
@@ -2786,14 +2846,15 @@ jobs:
             const owner = process.env.REL_OWNER;
             const repo = process.env.REL_NAME;
             const channel = process.env.CHANNEL;
-            // Re-read right before the flip: verify-release proved THIS draft, and
-            // anything that published or re-drafted it since (a manual click, a
-            // concurrent run) means what goes public is no longer what was verified.
-            const { data: current } = await github.rest.repos.getRelease({ owner, repo, release_id: Number(process.env.RELEASE_ID) });
-            if (current.draft !== true) {
-              core.setFailed(`Release ${current.tag_name} on ${owner}/${repo} is no longer a draft — it was published outside this run after verification; not touching it.`);
-              return;
+            const { data: draft } = await github.rest.repos.getRelease({ owner, repo, release_id: Number(process.env.RELEASE_ID) });
+            const marker = `<!-- release-source ${process.env.SOURCE_REPO}@${process.env.SOURCE_SHA} -->`;
+            if (!draft.draft || !draft.body?.endsWith(marker) ||
+                (draft.tag_name !== process.env.VERSION && !draft.tag_name?.startsWith('untagged-'))) {
+              throw new Error('Draft identity or source changed since verification.');
             }
+            const snapshot = require('node:crypto').createHash('sha256').update(JSON.stringify(draft.assets.map(a => [a.name, a.id, a.size, a.digest]).sort())).digest('hex');
+            if (snapshot !== process.env.SNAPSHOT) throw new Error('Draft assets changed since verification.');
+            const body = draft.body.slice(0, -marker.length).trimEnd();
             // `releases/latest` is what every stable updater polls, and GitHub's
             // default for make_latest is "the release published most recently" —
             // not the highest version. A hotfix on an older line published after a
@@ -2829,7 +2890,8 @@ jobs:
                 const { data: current } = await github.rest.repos.getLatestRelease({ owner, repo });
                 const mine = parse(process.env.VERSION);
                 const theirs = parse(current.tag_name);
-                if (mine && theirs && compare(mine, theirs) < 0) {
+                if (!mine || !theirs) throw new Error('Cannot compare release tags');
+                if (compare(mine, theirs) < 0) {
                   makeLatest = 'false';
                   core.warning(`${process.env.VERSION} is below the current latest ${current.tag_name}; publishing without taking releases/latest`);
                 }
@@ -2839,7 +2901,7 @@ jobs:
             }
             await github.rest.repos.updateRelease({
               owner, repo, release_id: Number(process.env.RELEASE_ID),
-              draft: false, make_latest: makeLatest,
+              draft: false, body, make_latest: makeLatest,
             })
 
       # Post-publish smoke test: now that the release is public, the manifest
@@ -2916,7 +2978,16 @@ jobs:
             // The rolling pointer is what every client on this channel polls, so it
             // may only move forward: a retried or late-dispatched older prerelease
             // must not replace a newer one and offer everyone above it a downgrade.
-            const stale = rolling.assets.find((a) => a.name === 'latest.json');
+            const backup = 'latest.previous.json';
+            let stale = rolling.assets.find(a => a.name === 'latest.json');
+            const prior = rolling.assets.find(a => a.name === backup);
+            const rename = (asset, name) => github.rest.repos.updateReleaseAsset({ owner, repo, asset_id: asset.id, name });
+            if (prior && !stale) {
+              await rename(prior, 'latest.json');
+              stale = prior;
+            } else if (prior) {
+              throw new Error('Interrupted mirror replacement: reconcile latest.json and latest.previous.json before retrying.');
+            }
             const mine = JSON.parse(Buffer.from(download.data).toString('utf8')).version;
             if (stale) {
               const existing = await github.rest.repos.getReleaseAsset({
@@ -2948,15 +3019,30 @@ jobs:
               };
               const a = parse(mine);
               const b = parse(theirs);
-              if (a && b && compare(a, b) < 0) {
+              if (!a || !b) throw new Error('Cannot compare channel versions');
+              if (compare(a, b) < 0) {
                 core.warning(`${rollingTag}/latest.json already points at ${theirs}, newer than ${mine}; leaving it`);
                 return;
               }
-              await github.rest.repos.deleteReleaseAsset({ owner, repo, asset_id: stale.id });
+              await rename(stale, backup);
             }
-            await github.rest.repos.uploadReleaseAsset({
-              owner, repo, release_id: rolling.id, name: 'latest.json', data: Buffer.from(download.data),
-            });
+            try {
+              await github.rest.repos.uploadReleaseAsset({
+                owner, repo, release_id: rolling.id, name: 'latest.json', data: Buffer.from(download.data),
+              });
+            } catch (error) {
+              // Never overwrite an upload that succeeded despite a lost response.
+              const { data: live } = await github.rest.repos.getRelease({ owner, repo, release_id: rolling.id });
+              const replacement = live.assets.find(a => a.name === 'latest.json');
+              if (replacement?.state === 'starter' && !replacement.size) {
+                await github.rest.repos.deleteReleaseAsset({ owner, repo, asset_id: replacement.id });
+              }
+              if (stale && (!replacement || (replacement.state === 'starter' && !replacement.size))) {
+                await rename(stale, 'latest.json');
+              }
+              throw error;
+            }
+            if (stale) await github.rest.repos.deleteReleaseAsset({ owner, repo, asset_id: stale.id });
             console.log(`Mirrored ${manifestName} to ${rollingTag}/latest.json`);
 
       - name: Summary

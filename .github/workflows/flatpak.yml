@@ -39,6 +39,11 @@ on:
         required: false
         type: string
         default: ''
+      source_sha:
+        description: Tagged commit from the release workflow
+        required: false
+        type: string
+        default: ''
       source_repo:
         description: "'owner/name' of the PRIVATE repo holding the app's source (source mode, see release.yml). Empty = this repo."
         required: false
@@ -175,7 +180,7 @@ jobs:
           repository: ${{ inputs.source_repo || github.repository }}
           ssh-key: ${{ secrets.SOURCE_DEPLOY_KEY }}
           token: ${{ secrets.SOURCE_TOKEN || github.token }}
-          ref: ${{ inputs.source_repo != '' && inputs.tag || '' }}
+          ref: ${{ inputs.source_sha || format('refs/tags/{0}', inputs.tag || github.ref_name) }}
 
       - name: Resolve release
         id: rel
