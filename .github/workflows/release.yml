@@ -702,7 +702,7 @@ jobs:
       # repo with Contents: write — before any leg runs.
       - name: Preflight - GitHub App can write the releases repo
         if: inputs.app_client_id != '' && inputs.releases_repo != ''
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ inputs.app_client_id }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
@@ -1010,7 +1010,7 @@ jobs:
       - name: Mint releases-repo token (GitHub App)
         id: app_token
         if: inputs.app_client_id != '' && inputs.releases_repo != ''
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ inputs.app_client_id }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
@@ -1154,7 +1154,7 @@ jobs:
       # `package-manager-cache: false` also stops setup-node's automatic
       # caching when package.json's packageManager names npm.
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ inputs.node_version }}
           package-manager-cache: false
@@ -1644,7 +1644,7 @@ jobs:
       - name: Mint releases-repo token (GitHub App)
         id: app_token
         if: inputs.app_client_id != '' && inputs.releases_repo != ''
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ inputs.app_client_id }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
@@ -1672,7 +1672,7 @@ jobs:
         id: build
         # One retry on macOS only (dmg flake, see the eject step above).
         continue-on-error: ${{ runner.os == 'macOS' }}
-        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+        uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
         env:
           # Writes assets to the releases repo; the default GITHUB_TOKEN cannot
           # write cross-repo, so RELEASES_TOKEN wins when configured.
@@ -1723,7 +1723,7 @@ jobs:
 
       - name: Build and upload via tauri-action (retry)
         if: runner.os == 'macOS' && steps.build.outcome == 'failure'
-        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+        uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
         env:
           # Writes assets to the releases repo; the default GITHUB_TOKEN cannot
           # write cross-repo, so RELEASES_TOKEN wins when configured.
@@ -2200,7 +2200,7 @@ jobs:
       - name: Mint releases-repo token (GitHub App)
         id: app_token
         if: inputs.app_client_id != '' && inputs.releases_repo != ''
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ inputs.app_client_id }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
@@ -2460,7 +2460,7 @@ jobs:
       - name: Mint releases-repo token (GitHub App)
         id: app_token
         if: inputs.app_client_id != '' && inputs.releases_repo != ''
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ inputs.app_client_id }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
@@ -2562,7 +2562,7 @@ jobs:
       - name: Mint releases-repo token (GitHub App)
         id: app_token
         if: inputs.app_client_id != '' && inputs.releases_repo != ''
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ inputs.app_client_id }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
@@ -2621,7 +2621,7 @@ jobs:
       - name: Mint releases-repo token (GitHub App)
         id: app_token
         if: inputs.app_client_id != '' && inputs.releases_repo != ''
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ inputs.app_client_id }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
@@ -2738,7 +2738,7 @@ jobs:
       - name: Mint releases-repo token (GitHub App)
         id: app_token
         if: inputs.app_client_id != '' && inputs.releases_repo != ''
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ inputs.app_client_id }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
@@ -2806,7 +2806,7 @@ jobs:
       - name: Mint releases-repo token (GitHub App)
         id: app_token
         if: inputs.app_client_id != '' && inputs.releases_repo != ''
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ inputs.app_client_id }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
@@ -3063,7 +3063,7 @@ jobs:
       - name: Mint tap token (GitHub App)
         id: app_token
         if: inputs.app_client_id != ''
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ inputs.app_client_id }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
@@ -3390,7 +3390,7 @@ jobs:
       - name: Mint bucket token (GitHub App)
         id: app_token
         if: inputs.app_client_id != ''
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ inputs.app_client_id }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
